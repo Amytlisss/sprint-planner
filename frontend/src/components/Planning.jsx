@@ -49,8 +49,18 @@ export default function Planning() {
           <h3>Результат расчёта</h3>
           <p><strong>Ёмкость команды:</strong> {result.total_capacity_hours.toFixed(1)} часов</p>
           <p><strong>Запланировано:</strong> {result.planned_hours.toFixed(1)} часов</p>
-          <p><strong>Выбранные задачи (ID):</strong> {result.selected_tasks.join(', ') || 'нет'}</p>
-          <p><strong>Пропущенные задачи (ID):</strong> {result.skipped_tasks.join(', ') || 'нет'}</p>
+          
+          <h4 style={{marginTop: '16px'}}>Распределение задач:</h4>
+          <ul style={{listStyle: 'none', padding: 0}}>
+            {result.assignments.map((a, idx) => (
+              <li key={idx} style={{padding: '8px', borderBottom: '1px solid #e0d8cc', display: 'flex', justifyContent: 'space-between'}}>
+                <span><strong>{a.task_title}</strong> ({a.estimated_hours} ч)</span>
+                <span style={{color: a.member_name === 'Не распределена' ? '#c0392b' : '#27ae60'}}>
+                  {a.member_name}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

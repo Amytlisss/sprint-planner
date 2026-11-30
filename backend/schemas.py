@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 from datetime import date
 from models import Priority, SprintStatus
 
@@ -22,6 +22,7 @@ class TaskCreate(BaseModel):
     description: str = Field(default="", max_length=1000)
     estimated_hours: float = Field(..., gt=0)
     priority: Priority = Priority.MEDIUM
+    required_role: str = Field(default="Any", max_length=100)
 
 
 class SprintCreate(BaseModel):
@@ -30,10 +31,15 @@ class SprintCreate(BaseModel):
     end_date: date
     focus_factor: float = Field(default=0.8, gt=0, le=1)
 
+class AssignmentResponse(BaseModel):
+    task_id: int
+    task_title: str
+    estimated_hours: float
+    member_id: Optional[int] = None
+    member_name: Optional[str] = None
 
 class SprintResult(BaseModel):
     sprint_id: int
     total_capacity_hours: float
     planned_hours: float
-    selected_tasks: list[int]
-    skipped_tasks: list[int]
+    assignments: List[AssignmentResponse]

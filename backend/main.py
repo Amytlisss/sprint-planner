@@ -1,15 +1,16 @@
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from datetime import date
 from typing import List
 
 from database import engine, get_db, Base, SessionLocal
-from models import Member, Absence, Task, Sprint, Priority
+from models import Member, Absence, Task, Sprint, Priority, SprintTask
 from schemas import (
     MemberCreate, AbsenceCreate, TaskCreate, SprintCreate, SprintResult
 )
-from algorithm import calculate_capacity, select_tasks_for_sprint
+from algorithm import assign_tasks_to_sprint, calculate_individual_capacity
 
 # Создаем таблицы при запуске приложения
 Base.metadata.create_all(bind=engine)
@@ -105,7 +106,7 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)):
 
 @app.get("/tasks", response_model=List[dict])
 def get_tasks(include_inactive: bool = False, db: Session = Depends(get_db)):
-    """Получение списка задач. По умолчанию только активные."""
+    """Получение списка задач."""
     query = db.query(Task)
     if not include_inactive:
         query = query.filter(Task.is_active == True)
@@ -116,11 +117,11 @@ def get_tasks(include_inactive: bool = False, db: Session = Depends(get_db)):
             "title": t.title,
             "estimated_hours": t.estimated_hours,
             "priority": t.priority,
+            "required_role": t.required_role,
             "is_active": t.is_active,
         }
         for t in query.all()
     ]
-
 
 @app.put("/tasks/{task_id}", response_model=dict)
 def update_task(task_id: int, task: TaskCreate, db: Session = Depends(get_db)):
@@ -151,16 +152,19 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
     return {"message": "Задача деактивирована"}
 
 
-@app.post("/tasks/{task_id}/reactivate", response_model=dict)
-def reactivate_task(task_id: int, db: Session = Depends(get_db)):
-    """Восстановление деактивированной задачи."""
-    db_task = db.query(Task).filter(Task.id == task_id).first()
-    if not db_task:
-        raise HTTPException(status_code=404, detail="Задача не найдена")
-    
-    db_task.is_active = True
+@app.post("/tasks", response_model=dict)
+def create_task(task: TaskCreate, db: Session = Depends(get_db)):
+    """Добавление новой задачи в бэклог."""
+    db_task = Task(**task.model_dump())
+    db.add(db_task)
     db.commit()
-    return {"message": "Задача восстановлена"}
+    db.refresh(db_task)
+    return {
+        "id": db_task.id, 
+        "title": db_task.title, 
+        "priority": db_task.priority,
+        "required_role": db_task.required_role
+    }
 
 # ===== ЭНДПОИНТЫ: ОТСУТСТВИЯ =====
 
@@ -205,10 +209,7 @@ def delete_absence(absence_id: int, db: Session = Depends(get_db)):
 
 @app.post("/sprints/calculate", response_model=SprintResult)
 def calculate_sprint(sprint_data: SprintCreate, db: Session = Depends(get_db)):
-    """
-    Расчет доступной емкости команды и подбор задач для спринта.
-    """
-    # Получаем только активных сотрудников и активные задачи
+    """Расчет емкости и распределение задач по сотрудникам."""
     members = db.query(Member).filter(Member.is_active == True).all()
     absences = db.query(Absence).all()
     tasks = db.query(Task).filter(Task.is_active == True).all()
@@ -218,37 +219,54 @@ def calculate_sprint(sprint_data: SprintCreate, db: Session = Depends(get_db)):
     if not tasks:
         raise HTTPException(status_code=400, detail="Добавьте хотя бы одну задачу")
     
-    # Расчет доступной емкости команды
-    capacity = calculate_capacity(
+    # 1. Считаем индивидуальные часы
+    member_hours = calculate_individual_capacity(
         members, absences, sprint_data.start_date, sprint_data.end_date, sprint_data.focus_factor
     )
+    total_capacity = sum(member_hours.values())
     
-    # Подбор задач по приоритету (жадный алгоритм)
-    selected = select_tasks_for_sprint(tasks, capacity)
-    selected_ids = [t.id for t in selected]
-    all_ids = [t.id for t in tasks]
-    skipped_ids = [tid for tid in all_ids if tid not in selected_ids]
+    # 2. Распределяем задачи
+    assignments = assign_tasks_to_sprint(members, tasks, member_hours)
     
-    planned_hours = sum(t.estimated_hours for t in selected)
+    # 3. Создаем спринт
+    planned_hours = sum(a["task"].estimated_hours for a in assignments if a["member"] is not None)
     
-    # Сохранение результатов спринта в БД
     db_sprint = Sprint(
         name=sprint_data.name,
         start_date=sprint_data.start_date,
         end_date=sprint_data.end_date,
-        total_capacity_hours=capacity,
+        total_capacity_hours=total_capacity,
         planned_hours=planned_hours,
     )
     db.add(db_sprint)
     db.commit()
     db.refresh(db_sprint)
     
+    # 4. Сохраняем назначения в БД
+    result_assignments = []
+    for a in assignments:
+        db_assignment = SprintTask(
+            sprint_id=db_sprint.id,
+            task_id=a["task"].id,
+            member_id=a["member"].id if a["member"] else None
+        )
+        db.add(db_assignment)
+        
+        result_assignments.append({
+            "task_id": a["task"].id,
+            "task_title": a["task"].title,
+            "estimated_hours": a["task"].estimated_hours,
+            "member_id": a["member"].id if a["member"] else None,
+            "member_name": a["member"].name if a["member"] else "Не распределена"
+        })
+        
+    db.commit()
+    
     return SprintResult(
         sprint_id=db_sprint.id,
-        total_capacity_hours=capacity,
+        total_capacity_hours=total_capacity,
         planned_hours=planned_hours,
-        selected_tasks=selected_ids,
-        skipped_tasks=skipped_ids,
+        assignments=result_assignments
     )
 
 @app.get("/sprints", response_model=List[dict])
@@ -264,39 +282,26 @@ def get_sprints(db: Session = Depends(get_db)):
         for s in db.query(Sprint).all()
     ]
 
-from fastapi.responses import Response
-
 @app.get("/sprints/{sprint_id}/export", response_class=Response)
 def export_sprint(sprint_id: int, db: Session = Depends(get_db)):
-    """Экспорт плана спринта в формате CSV."""
+    """Экспорт плана спринта с распределением задач в CSV."""
     sprint = db.query(Sprint).filter(Sprint.id == sprint_id).first()
     if not sprint:
         raise HTTPException(status_code=404, detail="Спринт не найден")
     
-    # Получаем все задачи, чтобы разделить их на выбранные и пропущенные
-    # В реальном приложении лучше хранить ID задач в отдельной таблице связи, 
-    # но для MVP мы можем просто показать все активные задачи и их статус
-    tasks = db.query(Task).filter(Task.is_active == True).all()
+    assignments = db.query(SprintTask).filter(SprintTask.sprint_id == sprint_id).all()
     
-    # Формируем CSV контент
-    csv_content = "ID;Название;Часы;Приоритет;Статус\n"
+    csv_content = "Название задачи;Часы;Приоритет;Назначенный сотрудник;Статус\n"
     
-    # Для упрощения MVP считаем, что задачи с приоритетом high и medium, 
-    # которые влезают в capacity, были выбраны. 
-    # В полноценной версии тут нужен запрос к таблице связи sprint_tasks.
-    # Сейчас просто выгрузим общий бэклог с пометкой, что это план спринта {sprint.name}
+    for assgn in assignments:
+        task = assgn.task
+        member_name = assgn.member.name if assgn.member else "Не распределена"
+        status = "В спринте" if assgn.member else "Не влезла"
+        
+        csv_content += f"{task.title};{task.estimated_hours};{task.priority.value};{member_name};{status}\n"
     
-    csv_content += f"\n# Спринт: {sprint.name}\n"
-    csv_content += f"# Емкость: {sprint.total_capacity_hours} ч.\n"
-    csv_content += f"# Запланировано: {sprint.planned_hours} ч.\n\n"
-    csv_content += "ID;Название;Часы;Приоритет\n"
-    
-    for task in tasks:
-        csv_content += f"{task.id};{task.title};{task.estimated_hours};{task.priority.value}\n"
-    
-    # Возвращаем файл с правильной кодировкой и заголовками
     return Response(
-        content=csv_content.encode('utf-8-sig'), # utf-8-sig для корректного открытия в Excel
+        content=csv_content.encode('utf-8-sig'),
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=sprint_{sprint_id}_plan.csv"}
     )

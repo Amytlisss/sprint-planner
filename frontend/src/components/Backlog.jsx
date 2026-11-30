@@ -7,6 +7,7 @@ export default function Backlog() {
   const [description, setDescription] = useState('');
   const [hours, setHours] = useState(10);
   const [priority, setPriority] = useState('high');
+  const [requiredRole, setRequiredRole] = useState('Any');
   const [editingId, setEditingId] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
 
@@ -19,13 +20,24 @@ export default function Backlog() {
     setTasks(data);
   };
 
-  const handleAdd = async () => {
-    if (!title) return;
-    await createTask({ title, description, estimated_hours: hours, priority });
+  const resetForm = () => {
     setTitle('');
     setDescription('');
     setHours(10);
     setPriority('high');
+    setRequiredRole('Any');
+  };
+
+  const handleAdd = async () => {
+    if (!title) return;
+    await createTask({
+      title,
+      description,
+      estimated_hours: hours,
+      priority,
+      required_role: requiredRole,
+    });
+    resetForm();
     loadTasks();
   };
 
@@ -35,16 +47,20 @@ export default function Backlog() {
     setDescription(task.description || '');
     setHours(task.estimated_hours);
     setPriority(task.priority);
+    setRequiredRole(task.required_role || 'Any');
   };
 
   const handleUpdate = async () => {
     if (!title) return;
-    await updateTask(editingId, { title, description, estimated_hours: hours, priority });
+    await updateTask(editingId, {
+      title,
+      description,
+      estimated_hours: hours,
+      priority,
+      required_role: requiredRole,
+    });
     setEditingId(null);
-    setTitle('');
-    setDescription('');
-    setHours(10);
-    setPriority('high');
+    resetForm();
     loadTasks();
   };
 
@@ -62,10 +78,7 @@ export default function Backlog() {
 
   const handleCancel = () => {
     setEditingId(null);
-    setTitle('');
-    setDescription('');
-    setHours(10);
-    setPriority('high');
+    resetForm();
   };
 
   return (
@@ -93,6 +106,14 @@ export default function Backlog() {
             <option value="low">Низкий</option>
           </select>
         </div>
+        <div className="form-group" style={{ width: '180px' }}>
+          <label>Требуемая роль</label>
+          <input 
+            value={requiredRole} 
+            onChange={(e) => setRequiredRole(e.target.value)} 
+            placeholder="Any или Backend Dev" 
+          />
+        </div>
         {editingId ? (
           <>
             <button className="btn" onClick={handleUpdate} style={{ marginTop: '24px', backgroundColor: '#c4956a' }}>
@@ -116,6 +137,7 @@ export default function Backlog() {
             <th>Описание</th>
             <th>Часов</th>
             <th>Приоритет</th>
+            <th>Роль</th>
             <th>Статус</th>
             <th>Действия</th>
           </tr>
@@ -127,6 +149,7 @@ export default function Backlog() {
               <td>{t.description}</td>
               <td>{t.estimated_hours}</td>
               <td>{t.priority === 'high' ? '🔴 Высокий' : t.priority === 'medium' ? '🟡 Средний' : '🟢 Низкий'}</td>
+              <td>{t.required_role}</td>
               <td>{t.is_active ? 'Активна' : 'Неактивна'}</td>
               <td>
                 {t.is_active ? (
