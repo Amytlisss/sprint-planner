@@ -27,7 +27,7 @@ app.add_middleware(
 )
 
 
-# ===== ЭНДПОИНТЫ: КОМАНДА =====
+#ЭНДПОИНТЫ: КОМАНДА
 
 @app.post("/members", response_model=dict)
 def create_member(member: MemberCreate, db: Session = Depends(get_db)):
@@ -92,7 +92,7 @@ def reactivate_member(member_id: int, db: Session = Depends(get_db)):
     return {"message": "Сотрудник восстановлен"}
 
 
-# ===== ЭНДПОИНТЫ: ЗАДАЧИ =====
+#ЭНДПОИНТЫ: ЗАДАЧИ
 
 @app.post("/tasks", response_model=dict)
 def create_task(task: TaskCreate, db: Session = Depends(get_db)):
@@ -166,7 +166,7 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)):
         "required_role": db_task.required_role
     }
 
-# ===== ЭНДПОИНТЫ: ОТСУТСТВИЯ =====
+#ЭНДПОИНТЫ: ОТСУТСТВИЯ
 
 @app.get("/absences", response_model=List[dict])
 def get_absences(db: Session = Depends(get_db)):
@@ -205,7 +205,7 @@ def delete_absence(absence_id: int, db: Session = Depends(get_db)):
     return {"message": "Отсутствие удалено"}
 
 
-# ===== ГЛАВНЫЙ ЭНДПОИНТ: РАСЧЕТ СПРИНТА =====
+#ГЛАВНЫЙ ЭНДПОИНТ: РАСЧЕТ СПРИНТА
 
 @app.post("/sprints/calculate", response_model=SprintResult)
 def calculate_sprint(sprint_data: SprintCreate, db: Session = Depends(get_db)):
@@ -335,7 +335,7 @@ def seed_data():
     finally:
         db.close()
 
-# ===== ЭНДПОИНТЫ: РЕДАКТИРОВАНИЕ И УДАЛЕНИЕ СОТРУДНИКОВ =====
+#ЭНДПОИНТЫ: РЕДАКТИРОВАНИЕ И УДАЛЕНИЕ СОТРУДНИКОВ
 
 @app.put("/members/{member_id}", response_model=dict)
 def update_member(member_id: int, member: MemberCreate, db: Session = Depends(get_db)):
@@ -365,7 +365,7 @@ def delete_member(member_id: int, db: Session = Depends(get_db)):
     return {"message": "Сотрудник удален"}
 
 
-# ===== ЭНДПОИНТЫ: РЕДАКТИРОВАНИЕ И УДАЛЕНИЕ ЗАДАЧ =====
+#ЭНДПОИНТЫ: РЕДАКТИРОВАНИЕ И УДАЛЕНИЕ ЗАДАЧ
 
 @app.put("/tasks/{task_id}", response_model=dict)
 def update_task(task_id: int, task: TaskCreate, db: Session = Depends(get_db)):
