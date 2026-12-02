@@ -24,7 +24,9 @@ def calculate_individual_capacity(
         current_day += timedelta(days=1)
     
     for member in members:
-        absent_days = 0
+        # Используем set для хранения дней отсутствия, чтобы избежать двойного учёта
+        absent_days_set = set()
+        
         for absence in absences:
             if absence.member_id == member.id:
                 start = max(absence.start_date, sprint_start)
@@ -34,10 +36,10 @@ def calculate_individual_capacity(
                     for d in range(days):
                         check_date = start + timedelta(days=d)
                         if check_date.weekday() < 5:
-                            absent_days += 1
+                            absent_days_set.add(check_date)
         
+        absent_days = len(absent_days_set)
         available_days = working_days - absent_days
-        # Применяем коэффициент фокуса к индивидуальной емкости
         member_hours[member.id] = available_days * member.hours_per_day * focus_factor
         
     return member_hours
@@ -60,20 +62,19 @@ def assign_tasks_to_sprint(
     for task in sorted_tasks:
         assigned_member = None
         
-        # Ищем подходящего сотрудника
-        # Сначала ищем точное совпадение роли
+        # Шаг 1: Ищем точное совпадение роли
         for member in members:
             if member.role == task.required_role and member_hours.get(member.id, 0) >= task.estimated_hours:
                 assigned_member = member
                 break
-                
-        # Если не нашли по роли, ищем любого свободного (если задача универсальная или нет специалистов)
-        if not assigned_member and task.required_role == "Any":
+        
+        # Шаг 2: Если не нашли по роли, ищем любого свободного сотрудника
+        if not assigned_member:
             for member in members:
                 if member_hours.get(member.id, 0) >= task.estimated_hours:
                     assigned_member = member
                     break
-                    
+        
         # Если нашли, вычитаем часы
         if assigned_member:
             member_hours[assigned_member.id] -= task.estimated_hours
