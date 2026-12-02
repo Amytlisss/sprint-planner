@@ -1,7 +1,9 @@
-const API_BASE = 'http://localhost:8000';
+const API_BASE = window.location.port === '5173' 
+  ? 'http://localhost:8000' 
+  : '/api';
 
-export async function getMembers(includeInactive = false) {
-  const response = await fetch(`${API_BASE}/members?include_inactive=${includeInactive}`);
+export async function getMembers() {
+  const response = await fetch(`${API_BASE}/members`);
   return response.json();
 }
 
@@ -37,8 +39,8 @@ export async function reactivateMember(id) {
   return response.json();
 }
 
-export async function getTasks(includeInactive = false) {
-  const response = await fetch(`${API_BASE}/tasks?include_inactive=${includeInactive}`);
+export async function getTasks() {
+  const response = await fetch(`${API_BASE}/tasks`);
   return response.json();
 }
 
